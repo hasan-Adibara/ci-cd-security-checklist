@@ -85,6 +85,59 @@ One pattern from the field: the one I meet most is not the exotic one -- it is a
 Failure one: the PoC workflow never triggers. Usual causes are branch protection requiring approval for first-time contributors (which is, ironically, the control working) or a typo'd `on:` trigger. Wrong recovery: ask for a collaborator account to skip the gate. Right recovery: document that the gate held for the untrusted context, then test the bypass family that targets approval mechanisms instead. Failure two: the OIDC claim returns an AccessDenied with no obvious reason. The trust policy is evaluable -- something in the condition did not match -- and the wrong recovery is declaring the policy "fine" because one claim failed. Right recovery: decode the JWT you presented and diff every claim against every condition key; the mismatch is usually `job_workflow_ref` pointing at a reusable workflow's path rather than the calling workflow's, and finding that mismatch is itself the finding, because it means the condition pins something other than what the team believes it pins. Failure three: the cache-poisoning PoC restores nothing -- the cache key the test writes never matches the consumer job. The cause is key computation: keys hash file paths that differ between the attacker's fork and the target. Wrong recovery: abandon the finding. Right recovery: verify the key inputs are attacker-influenceable (a path or lockfile the PR controls) -- if they are not, the poisoning vector is genuinely closed and the honest report says so. Failure four, the one that surprises auditors: the client's platform team cannot reproduce your findings because their own CI config is generated from a template repo, and the deployed workflows diverged from the template months ago. The tell is every fix PR conflicting with generated files.
 
 Your application has a threat model and your pipeline does not -- and the adversary already knows which one holds the keys to both.
+## The dialectic: the strongest defense, stated honestly
+
+The strongest pipeline defense I have audited: no long-lived credentials anywhere -- cloud deploys via OIDC federation pinned to the exact repo and ref, branch protection with required reviews, keyless-signed artifacts. Stated that way, the pwn-request class and the leaked-token class both die.
+
+The bypass evolution, each rung observed. OIDC trust dies to the subject condition that is slightly wrong: pinned, but the workflow is callable from a trigger whose context the attacker controls. Pinned actions die to the pin's target: pinning a tag pins a mutable pointer. Reduced-permission deploy roles die to the permission the job genuinely needs: a role that can push to the artifact registry can poison what production pulls. Keyless signing dies to the verification step that never shipped. Branch protection dies to bypass power: admins can override, and the compromised admin laptop is the whole control. Where the defense genuinely holds: against the lazy attacker reusing public PoCs. Every rung demands sustained targeting of one repo's specific trust graph, visible in the repo's audit log -- the defense holds as friction even where it fails as a wall.
+
+## End-to-end trace: one pull request, from comment to cloud key
+
+Follow one artifact: a poisoned pull_request_target workflow run.
+
+1. Fork. The attacker forks the repo and opens a legitimate-looking pull request whose branch carries a modified workflow file.
+2. Trigger. The target repo's workflow uses `pull_request_target`, which runs with secrets in the base-branch context, but its checkout step references the PR head ref.
+3. Injection. The attacker's branch carries no workflow change; the PR title is interpolated into a `run:` block via `${{ }}`.
+4. Execution. The step executes with the repo's `GITHUB_TOKEN` and declared secrets.
+5. Exfil. The process posts the environment to an attacker endpoint in one HTTPS request shaped like build telemetry.
+6. Persistence. If the token holds `contents: write`, the attacker pushes a workflow edit to the base branch via the API, past branch protection.
+
+The audit lesson: the class needs no zero-day and no stolen secret -- it needs one workflow file whose trust assumptions drifted. I review the workflows before the dependencies for exactly this reason.
+
+## Actor tiers: the same pipeline, three opponents
+
+Script kiddie: finds the pipeline with public tooling and a wordlist of workflow filenames, spray-requests forks, and exfils to a paste site. Defenders see failed runs from unfamiliar accounts and runner egress to non-corporate endpoints -- the tier default-deny egress catches for free.
+
+Organized intrusion set: contributes genuinely useful PRs for weeks, then lands the injection in a dependency-bump PR where the diff is noise. The tell is the runner's egress connection, visible only if runner egress is logged -- which it usually is not.
+
+Advanced actor: targets the identities behind the pipeline -- an OIDC trust policy editable by a compromised maintainer, or a stolen maintainer laptop's deploy session. Every control stays green because the pipeline was never touched; detection requires auditing trust-policy changes with code-review rigor.
+
+## Detection engineering artifact: GitHub audit log rule for trust drift
+
+The control that catches the class at its root -- a query over workflow definition changes:
+
+```yaml
+title: Workflow Modified to Run on Privileged Trigger With Expression Interpolation
+status: experimental
+logsource:
+  product: github
+  service: audit
+detection:
+  selection:
+    action: 'workflow.edit'
+  filter_trusted:
+    actor: '|lies in| trusted-maintainers.csv'
+  condition: selection and not filter_trusted
+falsepositives:
+  - maintainer edits during normal feature work
+level: high
+```
+
+Paired with its KQL twin for the runner side: any egress from a `runs-on` runner to a domain not on the build-dependency allowlist. False-positive budget, argued honestly: workflow-edit signal is noisy under active automation -- ten to thirty edits per week in a mature org, all by named maintainers, reviewable in one batch query. The egress rule is the higher-precision half: runners should talk to a small enumerable set of registries and APIs; allowlisting that set took one afternoon in my audits and left near-zero unexplained connections. The cost you cannot waive: runner egress must be logged through a proxy you control -- trivial for self-hosted runners behind corporate egress, a maintenance tax against GitHub's IP ranges for hosted ones. Worth paying.
+
+## What I would hunt next
+
+The `workflow_run` and `pull_request_target` inventory: I would dump every workflow using privileged triggers and diff each one's checkout ref against its secret exposure, because that diff is the whole class in one table. Cache poisoning: the actions cache keyed on branch, where a poisoned entry persists past the malicious PR's deletion -- persistence nobody scopes. The pipeline is a program; hunt its call graph.
 
 ---
 

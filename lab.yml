@@ -1,0 +1,24 @@
+# ci-cd-security-checklist lab -- vulnerable workflow fixtures + OIDC claim lab.
+# Goal: <30 min local lab exercising the README's audit order (reachability,
+# identity, secrets) against a fixture repo and a local OIDC claim decoder.
+# No GitHub, no cloud, no runner: everything is a local fixture audited by
+# the PoC script and a tiny claim-validation service.
+#
+# Recipe: docker compose -f ci-cd-security-checklist-lab.yml up -d
+# Then:
+#   python v5-poc/ci-cd-security-checklist-poc.py        # offline audit pass
+#   curl -s localhost:8020/decode -d '{"token":"<paste JWT>"}'
+#       -> lists every claim the fixture trust policy checks and which one
+#          would fail (the AccessDenied-diffing exercise from the README's
+#          failure-mode section), plus a note when sub lacks a ref pin.
+# Teardown: docker compose down --volumes
+
+services:
+  oidc-claims:
+    image: python:3.11-slim
+    working_dir: /app
+    command: sh -c "pip install --quiet flask && python app.py"
+    volumes:
+      - ./ci-cd-security-checklist-lab-app:/app
+    ports:
+      - "8020:8020"

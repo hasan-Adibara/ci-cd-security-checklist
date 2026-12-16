@@ -158,13 +158,13 @@ Expected output: the vulnerable fixture produces the pwn-request, the mutable pi
 
 **Hasan Adibara** -- Pentest Team Lead (MTN Irancell), Red Team Operations, Web & Network Penetration Testing. PTES / OWASP / MITRE ATT&CK.
 
-## The senior layer
+## Harder problems
 
 ### Where it breaks at scale
 Pipeline hardening checklists find the classic exposures; the senior surface is *the OIDC trust graph* — every cloud-deploy workflow is a federation between the CI system and the cloud IAM, and the senior audit asks which repos can assume which roles under which conditions, because a `pull_request_target` workflow with a mutable-ref checkout is a public write-access path to production. At scale the CI system is the estate's privilege graph, and it changes on every merge.
 
-### The advanced variant
+### The harder version
 Three lines past the checklist: *runner-position review* (self-hosted runners execute PRs somewhere — where, with what identity, and what a hostile PR's job can reach from that position: the metadata service, the other pipelines' caches, the node's docker socket), *secret-custody audit* (which secrets exist, which jobs can read them, and the log-redaction gaps — a secret printed in a failed step is a secret on a dashboard), and *the artifact chain* (build outputs signed or not, provenance attested or not, and what an attacker gains from publishing one modified artifact). The advanced report maps the pipeline as an attack-path graph and names the smallest change that breaks each edge.
 
-### The hand-off
+### Hand-offs
 The supply-chain context is `supply-chain-attack-surface` and `dependency-confusion-defense`; the secrets discipline is `secrets-detection-pipeline`; the IaC trust review is `terraform-security-review`.

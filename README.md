@@ -18,7 +18,7 @@ aws iam get-role --role-name github-actions-deploy \
 
 The meaning underneath: the perimeter moved from the network to the dependency graph. Your WAF sees none of it; your SIEM sees a legitimate CI IP pulling `left-pad`-class packages that post-process your environment. When I assess a pipeline, the first question is not "are secrets encrypted at rest" -- every provider says yes -- it is "which jobs can a pull request reach, and what identity does that job hold." A fork PR that runs tests with a deploy credential is an unauthenticated RCE with a cloud role attached.
 
-## The operator decision path through a pipeline audit
+## Decision points through a pipeline audit
 
 Auditing a pipeline has forks, and the wrong turns are consistent enough to name. Fork one: where does the audit start -- secret scanning or workflow reachability? The tempting option is secret scanning, because it is mechanical and produces an immediate findings list. It is the wrong turn as a first move: secrets without reachability context are unrankable, and the audit burns its credibility window counting forty rotated-and-harmless tokens while the one `pull_request_target` workflow holding a deploy role sits unexamined. The right order is reachability first (which contexts can untrusted code execute in), identity second (what those contexts can assume), secrets third (what static material exists and how old it is). Fork two: when do you actually execute the proof -- the modified workflow in a fork PR? The tempting option is to run it immediately on the main repo, because "it only logs the token." Wrong turn: that is arbitrary code executing with the client's production identity before anyone has agreed on the blast radius. The right move is a dry-run environment: a cloned repo, a scope-reduced test role, and the platform team watching the audit log while you run. Fork three: the OIDC trust policy reads over-broad -- claim it now or write it up? The tempting option is writing it up as theoretical. It is the wrong turn the other way, because unvalidated trust-policy findings get dismissed as YAML aesthetics, and the claim test against a deliberately weakened mirror of the role is the difference between "the condition is loose" and "I held this role from a fork." Each fork trades audit credibility against client exposure, and the resolution rule is the same every time: execute the minimum that proves the path, in an environment sized for the blast radius.
 
@@ -84,13 +84,13 @@ Failure one: the PoC workflow never triggers. Usual causes are branch protection
 
 Your application has a threat model and your pipeline does not -- and the adversary already knows which one holds the keys to both.
 
-## The dialectic: the strongest defense, stated honestly
+## What the other side would say: the strongest defense, stated honestly
 
 The strongest pipeline defense I have audited: no long-lived credentials anywhere -- cloud deploys via OIDC federation pinned to the exact repo and ref, branch protection with required reviews, keyless-signed artifacts. Stated that way, the pwn-request class and the leaked-token class both die.
 
 The bypass evolution, each rung observed. OIDC trust dies to the subject condition that is slightly wrong: pinned, but the workflow is callable from a trigger whose context the attacker controls. Pinned actions die to the pin's target: pinning a tag pins a mutable pointer. Reduced-permission deploy roles die to the permission the job genuinely needs: a role that can push to the artifact registry can poison what production pulls. Keyless signing dies to the verification step that never shipped. Branch protection dies to bypass power: admins can override, and the compromised admin laptop is the whole control. The defense holds as friction even where it fails as a wall.
 
-## End-to-end trace: one pull request, from comment to cloud key
+## One run, start to finish: one pull request, from comment to cloud key
 
 Follow one artifact: a poisoned pull_request_target workflow run.
 
